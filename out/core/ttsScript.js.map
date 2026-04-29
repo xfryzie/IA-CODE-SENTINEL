@@ -1,0 +1,1 @@
+{"version":3,"file":"ttsScript.js","sourceRoot":"","sources":["../../src/core/ttsScript.ts"],"names":[],"mappings":";;AAGA,wDAGC;AAND;;GAEG;AACH,SAAgB,sBAAsB,CAAC,WAAmB;IACxD,MAAM,CAAC,GAAG,MAAM,CAAC,WAAW,CAAC,CAAC,OAAO,CAAC,MAAM,EAAE,GAAG,CAAC,CAAC,IAAI,EAAE,CAAC;IAC1D,OAAO,qBAAqB,CAAC,iCAAiC,CAAC;AACjE,CAAC"}

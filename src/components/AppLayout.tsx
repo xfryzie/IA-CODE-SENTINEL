@@ -1,13 +1,13 @@
 import { Outlet } from "react-router-dom";
-import AppSidebar from "./AppSidebar";
+import AppBottomNav from "./AppBottomNav";
 
 const AppLayout = () => {
   return (
-    <div className="flex h-screen overflow-hidden">
-      <AppSidebar />
-      <main className="flex-1 overflow-y-auto bg-background p-6">
+    <div className="flex h-screen min-h-0 w-full max-w-full flex-col overflow-hidden bg-background">
+      <main className="flex min-h-0 flex-1 flex-col overflow-hidden">
         <Outlet />
       </main>
+      <AppBottomNav />
     </div>
   );
 };

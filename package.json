@@ -1,12 +1,48 @@
 {
   "name": "vite_react_shadcn_ts",
+  "displayName": "AI-Code Sentinel",
   "private": true,
-  "version": "0.0.0",
+  "version": "2.1.0",
   "type": "module",
+  "publisher": "sentinel-local",
+  "main": "./out/extension.cjs",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "activationEvents": [
+    "onView:sentinel.webview"
+  ],
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "sentinel-sidebar",
+          "title": "Sentinel",
+          "icon": "resources/activity-icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "sentinel-sidebar": [
+        {
+          "type": "webview",
+          "id": "sentinel.webview",
+          "name": "Panel"
+        }
+      ]
+    }
+  },
   "scripts": {
+    "fetch:wasm": "node scripts/fetch-tree-sitter-wasm.cjs",
+    "postinstall": "node scripts/fetch-tree-sitter-wasm.cjs",
     "dev": "vite",
     "build": "vite build",
     "build:dev": "vite build --mode development",
+    "compile:extension": "tsc -p tsconfig.extension.json && node scripts/rename-extension.cjs",
+    "watch:extension": "tsc -watch -p tsconfig.extension.json",
     "lint": "eslint .",
     "preview": "vite preview",
     "test": "vitest run",
@@ -57,10 +93,13 @@
     "react-resizable-panels": "^2.1.9",
     "react-router-dom": "^6.30.1",
     "recharts": "^2.15.4",
+    "say": "^0.16.0",
     "sonner": "^1.7.4",
+    "sqlite3": "^6.0.1",
     "tailwind-merge": "^2.6.0",
     "tailwindcss-animate": "^1.0.7",
     "vaul": "^0.9.9",
+    "web-tree-sitter": "^0.26.8",
     "zod": "^3.25.76"
   },
   "devDependencies": {
@@ -72,6 +111,8 @@
     "@types/node": "^22.16.5",
     "@types/react": "^18.3.23",
     "@types/react-dom": "^18.3.7",
+    "@types/sqlite3": "^3.1.11",
+    "@types/vscode": "^1.85.0",
     "@vitejs/plugin-react-swc": "^3.11.0",
     "autoprefixer": "^10.4.21",
     "eslint": "^9.32.0",
