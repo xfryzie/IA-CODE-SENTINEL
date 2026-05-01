@@ -1,8 +1,16 @@
 import * as vscode from "vscode";
 import * as path from "path";
 import * as fs from "fs/promises";
+import * as ts from "typescript";
 import say from "say";
-import type { ConfigDataPayload, ExtensionAlertSeverityLabel, ExtensionToWebviewMessage, NewAlertPayload } from "./types/webviewMessages";
+import type {
+  AnalyzerStatusPayload,
+  AnalyzerTokenPayload,
+  ConfigDataPayload,
+  ExtensionAlertSeverityLabel,
+  ExtensionToWebviewMessage,
+  NewAlertPayload,
+} from "./types/webviewMessages";
 import { stripAccentsForTts } from "./core/ai";
 import { sabinaWarningTtsScript } from "./core/ttsScript";
 import { analyzeChunkWithAI, extractCursorChunkForAI, type CursorChunkExtraction } from "./core/analyzer";
@@ -169,6 +177,7 @@ let cursorMovementTimeout: NodeJS.Timeout | null = null;
 let diagnosticTimeout: NodeJS.Timeout | null = null;
 const AI_TYPING_DEBOUNCE_MS = 3200;
 const DIAGNOSTIC_DEBOUNCE_MS = 1800;
+const MAX_ANALYZER_TOKENS = 20;
 
 /** Coalesce clics rápidos: 400ms tras `say.stop()` antes de `say.speak` (Windows / PowerShell). */
 let speakSabinaDelayTimeout: NodeJS.Timeout | null = null;
@@ -311,6 +320,80 @@ function formatDiagnosticTitle(d: vscode.Diagnostic): string {
     }
   }
   return parts.length > 0 ? parts.join(" · ") : "Error nativo";
+}
+
+function languageVariantForDocument(doc: vscode.TextDocument): ts.LanguageVariant {
+  return doc.languageId === "javascriptreact" || doc.languageId === "typescriptreact"
+    ? ts.LanguageVariant.JSX
+    : ts.LanguageVariant.Standard;
+}
+
+function normalizeTokenTypeName(kindName: string): string {
+  if (kindName.endsWith("Keyword")) {
+    return "Keyword";
+  }
+  if (kindName.endsWith("Token")) {
+    const suffixLength = "Token".length;
+    return kindName.slice(0, kindName.length - suffixLength) || kindName;
+  }
+  return kindName;
+}
+
+function getLexicalAnalysis(doc: vscode.TextDocument): AnalyzerTokenPayload[] {
+  const scanner = ts.createScanner(
+    ts.ScriptTarget.Latest,
+    true,
+    languageVariantForDocument(doc),
+    doc.getText()
+  );
+  const tokens: AnalyzerTokenPayload[] = [];
+  while (tokens.length < MAX_ANALYZER_TOKENS) {
+    const tokenKind = scanner.scan();
+    if (tokenKind === ts.SyntaxKind.EndOfFileToken) {
+      break;
+    }
+    const tokenText = scanner.getTokenText();
+    const kindName = ts.SyntaxKind[tokenKind] ?? "Unknown";
+    const tokenStart = scanner.getTokenPos();
+    const tokenEnd = scanner.getTextPos();
+    const startPos = doc.positionAt(tokenStart);
+    tokens.push({
+      text: tokenText,
+      type: normalizeTokenTypeName(kindName),
+      originalType: kindName,
+      line: startPos.line + 1,
+      column: startPos.character + 1,
+      start: tokenStart,
+      end: tokenEnd,
+    });
+  }
+  return tokens;
+}
+
+function isLikelySyntacticDiagnostic(diagnostic: vscode.Diagnostic): boolean {
+  if (diagnostic.severity !== vscode.DiagnosticSeverity.Error) {
+    return false;
+  }
+  const source = (diagnostic.source ?? "").toLowerCase();
+  if (!source.includes("ts") && !source.includes("javascript") && !source.includes("typescript")) {
+    return false;
+  }
+  const message = diagnostic.message.toLowerCase();
+  return (
+    message.includes("syntax") ||
+    message.includes("sintaxis") ||
+    message.includes("expected") ||
+    message.includes("declaration or statement expected")
+  );
+}
+
+function getAnalyzerStatus(doc: vscode.TextDocument): AnalyzerStatusPayload {
+  const diagnostics = vscode.languages.getDiagnostics(doc.uri);
+  const syntactic = !diagnostics.some((diagnostic) => isLikelySyntacticDiagnostic(diagnostic));
+  return {
+    lexical: true,
+    syntactic,
+  };
 }
 
 /** Capa Roja: solo `DiagnosticSeverity.Error` del documento. */
@@ -753,6 +836,7 @@ function rebuildAlertsAndSync(
   provider: SentinelWebviewViewProvider,
   options?: { editorForConsole?: vscode.TextEditor; skipVoice?: boolean }
 ): void {
+  provider.postAnalyzerUpdate(getLexicalAnalysis(doc), getAnalyzerStatus(doc));
   const editor = options?.editorForConsole ?? vscode.window.activeTextEditor;
   const activeUserId = readStoredActiveUserId(provider.extensionContext);
   void (async () => {
@@ -1094,6 +1178,7 @@ export class SentinelWebviewViewProvider implements vscode.WebviewViewProvider {
             type: "ALERTS_SYNC",
             payload: { alerts: [] },
           } satisfies ExtensionToWebviewMessage);
+          this.postAnalyzerUpdate([], { lexical: true, syntactic: true });
           return;
         }
         const doc = ed.document;
@@ -1104,6 +1189,7 @@ export class SentinelWebviewViewProvider implements vscode.WebviewViewProvider {
           type: "ALERTS_SYNC",
           payload: { alerts },
         } satisfies ExtensionToWebviewMessage);
+        this.postAnalyzerUpdate(getLexicalAnalysis(doc), getAnalyzerStatus(doc));
         void webview.postMessage({
           type: "SESSION_RESOLVED_COUNT",
           payload: { total: sessionResolvedTotal },
@@ -1306,6 +1392,17 @@ export class SentinelWebviewViewProvider implements vscode.WebviewViewProvider {
     void wv.postMessage({
       type: "AI_ANALYSIS_STATE",
       payload: { analyzing },
+    } satisfies ExtensionToWebviewMessage);
+  }
+
+  postAnalyzerUpdate(tokens: AnalyzerTokenPayload[], analyzerStatus: AnalyzerStatusPayload): void {
+    const wv = this.webview;
+    if (!wv) {
+      return;
+    }
+    void wv.postMessage({
+      type: "ANALYZER_UPDATE",
+      payload: { tokens, analyzerStatus },
     } satisfies ExtensionToWebviewMessage);
   }
 

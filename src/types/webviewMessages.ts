@@ -16,6 +16,25 @@ export interface NewAlertPayload {
   issueTag?: string;
 }
 
+export type AnalyzerTokenPayload = {
+  text: string;
+  type: string;
+  originalType: string;
+  /** Posición 1-based de inicio del token en el documento. */
+  line?: number;
+  /** Posición 1-based de columna de inicio del token. */
+  column?: number;
+  /** Offset absoluto 0-based del inicio del token. */
+  start?: number;
+  /** Offset absoluto 0-based del final del token (exclusivo). */
+  end?: number;
+};
+
+export type AnalyzerStatusPayload = {
+  lexical: boolean;
+  syntactic: boolean;
+};
+
 /** Fila de `Historial_Sugerencias` enviada al webview (campos según SQLite). */
 export type HistoryRow = {
   id?: number;
@@ -58,6 +77,10 @@ export type ExtensionToWebviewMessage =
   | { type: "CLEAR_HISTORY_OK" }
   | { type: "CLEAR_HISTORY_OK"; payload: { ok: true } | { ok: false; error: string } }
   | { type: "AI_ANALYSIS_STATE"; payload: { analyzing: boolean } }
+  | {
+      type: "ANALYZER_UPDATE";
+      payload: { tokens: AnalyzerTokenPayload[]; analyzerStatus: AnalyzerStatusPayload };
+    }
   /** Total acumulado de problemas resueltos en la sesión del host (extensión). */
   | { type: "SESSION_RESOLVED_COUNT"; payload: { total: number } }
   | { type: "pong" }

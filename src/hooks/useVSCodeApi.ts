@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import type {
+  AnalyzerStatusPayload,
+  AnalyzerTokenPayload,
   ConfigDataPayload,
   HistoryRow,
   NewAlertPayload,
@@ -177,4 +179,41 @@ export function isSessionResolvedCountMessage(
   if (!isRecord(data) || data.type !== "SESSION_RESOLVED_COUNT") return false;
   const p = data.payload;
   return isRecord(p) && typeof p.total === "number" && Number.isFinite(p.total);
+}
+
+function isAnalyzerTokenPayload(data: unknown): data is AnalyzerTokenPayload {
+  if (!isRecord(data)) return false;
+  const line = data.line;
+  const column = data.column;
+  const start = data.start;
+  const end = data.end;
+  return (
+    typeof data.text === "string" &&
+    typeof data.type === "string" &&
+    typeof data.originalType === "string" &&
+    (line === undefined || typeof line === "number") &&
+    (column === undefined || typeof column === "number") &&
+    (start === undefined || typeof start === "number") &&
+    (end === undefined || typeof end === "number")
+  );
+}
+
+function isAnalyzerStatusPayload(data: unknown): data is AnalyzerStatusPayload {
+  if (!isRecord(data)) return false;
+  return typeof data.lexical === "boolean" && typeof data.syntactic === "boolean";
+}
+
+export function isAnalyzerUpdateMessage(
+  data: unknown
+): data is {
+  type: "ANALYZER_UPDATE";
+  payload: { tokens: AnalyzerTokenPayload[]; analyzerStatus: AnalyzerStatusPayload };
+} {
+  if (!isRecord(data) || data.type !== "ANALYZER_UPDATE") return false;
+  const payload = data.payload;
+  if (!isRecord(payload)) return false;
+  if (!Array.isArray(payload.tokens) || !payload.tokens.every((token) => isAnalyzerTokenPayload(token))) {
+    return false;
+  }
+  return isAnalyzerStatusPayload(payload.analyzerStatus);
 }

@@ -42,6 +42,7 @@ exports.deactivate = deactivate;
 const vscode = __importStar(require("vscode"));
 const path = __importStar(require("path"));
 const fs = __importStar(require("fs/promises"));
+const ts = __importStar(require("typescript"));
 const say_1 = __importDefault(require("say"));
 const ai_1 = require("./core/ai");
 const ttsScript_1 = require("./core/ttsScript");
@@ -166,6 +167,7 @@ let cursorMovementTimeout = null;
 let diagnosticTimeout = null;
 const AI_TYPING_DEBOUNCE_MS = 3200;
 const DIAGNOSTIC_DEBOUNCE_MS = 1800;
+const MAX_ANALYZER_TOKENS = 20;
 /** Coalesce clics rápidos: 400ms tras `say.stop()` antes de `say.speak` (Windows / PowerShell). */
 let speakSabinaDelayTimeout = null;
 /** Evita que el primer `onDidChangeTextEditorSelection` tras GO_TO_LINE cancele el TTS del clic. */
@@ -292,6 +294,68 @@ function formatDiagnosticTitle(d) {
         }
     }
     return parts.length > 0 ? parts.join(" · ") : "Error nativo";
+}
+function languageVariantForDocument(doc) {
+    return doc.languageId === "javascriptreact" || doc.languageId === "typescriptreact"
+        ? ts.LanguageVariant.JSX
+        : ts.LanguageVariant.Standard;
+}
+function normalizeTokenTypeName(kindName) {
+    if (kindName.endsWith("Keyword")) {
+        return "Keyword";
+    }
+    if (kindName.endsWith("Token")) {
+        const suffixLength = "Token".length;
+        return kindName.slice(0, kindName.length - suffixLength) || kindName;
+    }
+    return kindName;
+}
+function getLexicalAnalysis(doc) {
+    const scanner = ts.createScanner(ts.ScriptTarget.Latest, true, languageVariantForDocument(doc), doc.getText());
+    const tokens = [];
+    while (tokens.length < MAX_ANALYZER_TOKENS) {
+        const tokenKind = scanner.scan();
+        if (tokenKind === ts.SyntaxKind.EndOfFileToken) {
+            break;
+        }
+        const tokenText = scanner.getTokenText();
+        const kindName = ts.SyntaxKind[tokenKind] ?? "Unknown";
+        const tokenStart = scanner.getTokenPos();
+        const tokenEnd = scanner.getTextPos();
+        const startPos = doc.positionAt(tokenStart);
+        tokens.push({
+            text: tokenText,
+            type: normalizeTokenTypeName(kindName),
+            originalType: kindName,
+            line: startPos.line + 1,
+            column: startPos.character + 1,
+            start: tokenStart,
+            end: tokenEnd,
+        });
+    }
+    return tokens;
+}
+function isLikelySyntacticDiagnostic(diagnostic) {
+    if (diagnostic.severity !== vscode.DiagnosticSeverity.Error) {
+        return false;
+    }
+    const source = (diagnostic.source ?? "").toLowerCase();
+    if (!source.includes("ts") && !source.includes("javascript") && !source.includes("typescript")) {
+        return false;
+    }
+    const message = diagnostic.message.toLowerCase();
+    return (message.includes("syntax") ||
+        message.includes("sintaxis") ||
+        message.includes("expected") ||
+        message.includes("declaration or statement expected"));
+}
+function getAnalyzerStatus(doc) {
+    const diagnostics = vscode.languages.getDiagnostics(doc.uri);
+    const syntactic = !diagnostics.some((diagnostic) => isLikelySyntacticDiagnostic(diagnostic));
+    return {
+        lexical: true,
+        syntactic,
+    };
 }
 /** Capa Roja: solo `DiagnosticSeverity.Error` del documento. */
 function nativeErrorPayloadsForDocument(doc, activeUserId) {
@@ -673,6 +737,7 @@ async function runDeferredAiAnalysis(scheduledUri, scheduledVersion, provider) {
     }
 }
 function rebuildAlertsAndSync(doc, provider, options) {
+    provider.postAnalyzerUpdate(getLexicalAnalysis(doc), getAnalyzerStatus(doc));
     const editor = options?.editorForConsole ?? vscode.window.activeTextEditor;
     const activeUserId = readStoredActiveUserId(provider.extensionContext);
     void (async () => {
@@ -982,6 +1047,7 @@ class SentinelWebviewViewProvider {
                         type: "ALERTS_SYNC",
                         payload: { alerts: [] },
                     });
+                    this.postAnalyzerUpdate([], { lexical: true, syntactic: true });
                     return;
                 }
                 const doc = ed.document;
@@ -992,6 +1058,7 @@ class SentinelWebviewViewProvider {
                     type: "ALERTS_SYNC",
                     payload: { alerts },
                 });
+                this.postAnalyzerUpdate(getLexicalAnalysis(doc), getAnalyzerStatus(doc));
                 void webview.postMessage({
                     type: "SESSION_RESOLVED_COUNT",
                     payload: { total: sessionResolvedTotal },
@@ -1187,6 +1254,16 @@ class SentinelWebviewViewProvider {
         void wv.postMessage({
             type: "AI_ANALYSIS_STATE",
             payload: { analyzing },
+        });
+    }
+    postAnalyzerUpdate(tokens, analyzerStatus) {
+        const wv = this.webview;
+        if (!wv) {
+            return;
+        }
+        void wv.postMessage({
+            type: "ANALYZER_UPDATE",
+            payload: { tokens, analyzerStatus },
         });
     }
     /** Reenvía el total de resueltos de sesión (p. ej. tras reconectar el webview). */

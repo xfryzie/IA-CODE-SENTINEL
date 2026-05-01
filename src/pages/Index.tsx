@@ -5,10 +5,12 @@ import logoSentinel from "@/assets/LogoSentinel.png";
 import StatsGrid from "@/components/StatsGrid";
 import type { DashboardLiveFilterKey } from "@/components/StatsGrid";
 import AlertCard from "@/components/AlertCard";
+import AnalyzerPanel from "@/components/AnalyzerPanel";
 import type { Severity } from "@/components/AlertCard";
 import {
   useVSCodeMessage,
   isAiAnalysisStateMessage,
+  isAnalyzerUpdateMessage,
   isConfigDataMessage,
   isNewAlertMessage,
   isAlertsSyncMessage,
@@ -16,7 +18,7 @@ import {
   useVSCodeApi,
 } from "@/hooks/useVSCodeApi";
 import { useVoiceAssistant } from "@/hooks/useVoiceAssistant";
-import type { ExtensionAlertSeverityLabel } from "@/types/webviewMessages";
+import type { AnalyzerStatusPayload, AnalyzerTokenPayload, ExtensionAlertSeverityLabel } from "@/types/webviewMessages";
 import { extensionSeverityToUi } from "@/types/webviewMessages";
 import { sabinaWarningTtsScript } from "@/core/ttsScript";
 import { cn } from "@/lib/utils";
@@ -51,6 +53,11 @@ const Dashboard = () => {
   /** Último ALERTS_SYNC / mensajes equivalentes (sin incluir linger). */
   const [syncedAlerts, setSyncedAlerts] = useState<DashboardAlert[]>([]);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [analyzerTokens, setAnalyzerTokens] = useState<AnalyzerTokenPayload[]>([]);
+  const [analyzerStatus, setAnalyzerStatus] = useState<AnalyzerStatusPayload>({
+    lexical: true,
+    syntactic: true,
+  });
   const [activeCelebrationIds, setActiveCelebrationIds] = useState<string[]>([]);
   const knownCelebrationIdsRef = useRef<Set<string>>(new Set());
   const celebrationTimersRef = useRef<Map<string, number>>(new Map());
@@ -145,6 +152,11 @@ const Dashboard = () => {
       }
       if (isSessionResolvedCountMessage(data)) {
         setSessionResolvedTotal(Math.max(0, Math.floor(data.payload.total)));
+        return;
+      }
+      if (isAnalyzerUpdateMessage(data)) {
+        setAnalyzerTokens(data.payload.tokens);
+        setAnalyzerStatus(data.payload.analyzerStatus);
         return;
       }
       if (
@@ -362,6 +374,7 @@ const Dashboard = () => {
           )}
         </div>
       </section>
+      <AnalyzerPanel tokens={analyzerTokens} analyzerStatus={analyzerStatus} />
     </div>
   );
 };
